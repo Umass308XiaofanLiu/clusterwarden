@@ -104,7 +104,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 
 ## Connect the MCP server to your agent
 
-The server speaks MCP over stdio. Install it once and use full paths:
+The server speaks MCP over stdio. The connection was tested with Claude Code; the entries for Codex and OpenCode were accepted by these programs, but a live
+connection has not been tested yet. Install it once and use full paths:
 
 ```sh
 cd /home/alice/clusterwarden
