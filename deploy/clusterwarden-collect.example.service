@@ -1,0 +1,11 @@
+[Unit]
+Description=ClusterWarden: one board every minute
+After=network-online.target
+[Service]
+Type=simple
+Restart=on-failure
+RestartSec=20
+Environment=CLUSTERWARDEN_CONFIG=%h/.config/clusterwarden/project.toml
+ExecStart=%h/clusterwarden/core/collect_loop.sh
+[Install]
+WantedBy=default.target
