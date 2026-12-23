@@ -1,0 +1,9 @@
+{
+ "mcpServers": {
+  "board": {
+   "command": "/home/alice/clusterwarden/.venv/bin/python",
+   "args": ["-B", "/home/alice/clusterwarden/core/tools/server.py"],
+   "env": {"CLUSTERWARDEN_CONFIG": "/home/alice/.config/clusterwarden/project.toml"}
+  }
+ }
+}
