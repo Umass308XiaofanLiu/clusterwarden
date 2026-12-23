@@ -1,0 +1,14 @@
+# Copy to <deploy_dir>/worker/wrangler.toml and fill it in. Never commit your copy.
+name = "board"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
+
+[[kv_namespaces]]
+binding = "BOARD_KV"
+id = "YOUR_KV_NAMESPACE_ID"
+
+[vars]
+BOARD_HOST = "board.YOUR_SUBDOMAIN.workers.dev"
+ACCESS_AUD = "AUDIENCE_TAG_OF_YOUR_ACCESS_APPLICATION"
