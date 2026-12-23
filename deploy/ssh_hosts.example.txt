@@ -1,0 +1,4 @@
+# One host name per line: names that must never appear in an uploaded page.
+# An upload whose text contains one of them is refused.
+atlas.example.org
+login.hpc.example.org

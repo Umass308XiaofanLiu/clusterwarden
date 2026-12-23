@@ -1,0 +1,12 @@
+[Unit]
+Description=ClusterWarden: upload of the filtered board every two minutes
+After=network-online.target
+[Service]
+Type=simple
+UMask=0077
+Restart=on-failure
+RestartSec=20
+Environment=CLUSTERWARDEN_CONFIG=%h/.config/clusterwarden/project.toml
+ExecStart=/usr/bin/python3 -B -u %h/clusterwarden/core/upload.py loop --config %h/.config/clusterwarden/live.toml --gate %h/.config/clusterwarden/gate.json --receipt %h/.config/clusterwarden/FIRST_UPLOAD.json --pid %h/.config/clusterwarden/uploader.pid --interval 120
+[Install]
+WantedBy=default.target

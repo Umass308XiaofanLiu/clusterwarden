@@ -1,0 +1,11 @@
+{
+ "schema": 1,
+ "code_release_sha256": "SHA256_OF_THE_DEPLOYED_WORKER_FILES",
+ "account_id": "YOUR_CLOUDFLARE_ACCOUNT_ID",
+ "namespace_id": "YOUR_KV_NAMESPACE_ID",
+ "worker_version": "VERSION_ID_PRINTED_BY_WRANGLER_DEPLOY",
+ "redirect_proof_sha256": "SHA256_OF_THE_REDIRECT_MATRIX",
+ "board_path": "/home/alice/board/BOARD.web.md",
+ "ssh_hosts_sha256": "SHA256_OF_SSH_HOSTS_TXT",
+ "worker_host": "board.YOUR_SUBDOMAIN.workers.dev"
+}

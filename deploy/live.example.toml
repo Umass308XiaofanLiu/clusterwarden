@@ -1,0 +1,13 @@
+# Configuration of the uploader (core/upload.py). Copy to <deploy_dir>/live.toml and fill it in. Never commit your copy.
+# One `key = "text"` or `key = number` per line.
+schema = 1
+account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
+namespace_id = "YOUR_KV_NAMESPACE_ID"
+kv_key = "board-current"
+board_path = "/home/alice/board/BOARD.web.md"
+ssh_hosts_file = "/home/alice/.config/clusterwarden/ssh_hosts.txt"
+api_token_file = "/home/alice/.config/clusterwarden/kv.token"
+hosts_inventory = "/home/alice/.config/clusterwarden/hosts.json"
+gate_file = "/home/alice/.config/clusterwarden/gate.json"
+seed_receipt = "/home/alice/.config/clusterwarden/FIRST_UPLOAD.json"
+state_file = "/home/alice/.config/clusterwarden/state.json"

@@ -1,0 +1,8 @@
+{
+ "schema": 1,
+ "access_login_host": "YOUR_TEAM.cloudflareaccess.com",
+ "access_login_path": "/cdn-cgi/access/login/",
+ "worker_version": "VERSION_ID_PRINTED_BY_WRANGLER_DEPLOY",
+ "active": ["board.YOUR_SUBDOMAIN.workers.dev"],
+ "disabled": []
+}
