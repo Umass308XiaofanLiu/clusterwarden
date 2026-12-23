@@ -1,0 +1,88 @@
+# The project configuration of ClusterWarden: the only place for names, hosts, users and paths.
+# Copy this file to a folder OUTSIDE the repository, fill it in, and set
+#     export CLUSTERWARDEN_CONFIG=/path/to/your/project.toml
+# Every key is required. Names marked (word) are a letter followed by letters, digits or underscores.
+
+[cluster]                                    # the shared Slurm cluster
+name = "hpc"                                 # (word) ssh host name; also the key of its data
+title = "HPC"                                # (word) name shown on the board
+user = "alice"                               # your user name there, as `sshare` prints it
+account = "example_account"                  # Slurm account; its fair share is shown
+work = "/work/example"                       # shared storage of the project; its fill level is shown
+work_alias = "/home/alice/work"              # a second path of the same storage (a link), or the same path again
+cpu_partitions = ["cpu", "cpu-preempt", "arm", "arm-preempt"]     # four partitions
+x86_gpu_partitions = ["gpu", "gpu-preempt", "gpu-long", "gpu-highmem"]
+arm_gpu_partition = "arm-gpu"
+arm_gpu_title = "HPC arm-gpu"
+words = "hpc|cpu-preempt|gpu-preempt"        # regular expression: words that tell that a text is about the cluster
+
+[server]                                     # a Linux GPU server with its own Slurm
+name = "atlas"                               # (word)
+title = "Atlas"                              # (word)
+ssh = "alice@atlas.example.org"              # ssh destination
+data = "/data/alice"                         # data folder; progress files may live in <data>/<progress_dir>
+slurm_root = "/data/alice/slurm"             # folder with etc/slurm.conf and state/jobcomp.log of its Slurm
+gpu = "MI210"                                # (word) GPU model as it stands in window titles
+gpu_title = "AMD MI210"
+disks = ["/home", "/data"]                   # mount points whose fill level is shown
+
+[wslhost]                                    # a Windows workstation; its Linux side runs in WSL (`ssh <name> wsl ...`)
+name = "bench"                               # (word) ssh host name
+gpu_title = "RTX 6000"
+disks = ["/mnt/d", "/mnt/c"]
+
+[control]                                    # the machine that runs this program
+name = "desk"                                # (word)
+gpu_title = "RTX A6000"
+disks = ["/", "/mnt/d"]
+model_ports = [8001, 8002]                   # local ports of your own model servers; may be empty
+
+[paths]                                      # on the control machine
+project_root = "/home/alice/project"
+board_dir = "/home/alice/board"              # everything the collector writes, and the tables you keep
+deploy_dir = "/home/alice/.config/clusterwarden"       # gate.json, live.toml, hosts.json, state.json, worker/ (private)
+ssh_hosts_file = "/home/alice/.config/clusterwarden/ssh_hosts.txt"   # host names that must never appear in an upload
+index_dir = "/home/alice/board/series"       # compact index of the board history, used by the ETA tool
+board_dir_shown = "board"                    # the board folder as the page names it to its readers
+track_root = "/home/alice/.local/state/clusterwarden"  # runtime files of the agents
+track_log = "tracking/CHECKS.log"            # <folder>/<file>: an agent's checks of its jobs, read from <track_root>/<agent>/<track_log>
+track_list = "/home/alice/.local/state/clusterwarden/tracking/JOBS.tsv"   # list of the tracked jobs, as the page names it
+lock_dir = "/home/alice/.local/state/clusterwarden/lock"   # owner-only folder of the upload lock
+triage_dir = "agents/tracker/TRIAGE"         # these three are relative to project_root
+info_request_dir = "agents/tracker/INFO_REQ"
+page_check_dir = "agents/tracker/PAGECHECK"
+
+[windows]                                    # the AI agents, one tmux window each
+tmux_session = "agents"                      # (word)
+coordinator = "claude_01"                    # answers questions and submits jobs
+tracker = "opencode_01"                      # runs the board tools
+members = ["claude_01", "claude_02", "codex_01", "gemini_01", "opencode_01"]
+claude_lanes = ["claude_01", "claude_02"]    # windows whose Claude usage reading counts for the account
+idle_source = "the idle check"               # optional program that writes <board_dir>/gate/IDLE_LOG.jsonl, as the page names it
+display_window = "board_display"              # (word) window that only shows the board; it counts as a Claude window for its colour
+track_feed = "tracking-feed"                 # program that feeds the tracking; named on the page when its data is old
+gemini_pool_note = "All Gemini windows share this pool."
+deliver_command = "deliver-message"          # your program; called with --from A --to B --text T
+
+[herdr]                                      # optional second group of agent windows, run by the program `herdr`
+session = "agents"
+groups = [
+  { workspace = "reviewers", title = "Reviewers" },
+]
+
+[names]                                      # names inside your own programs
+sim_package = "mysim"                        # (word) Python package whose use makes a job a simulation
+sim_words = "mysim|simulat|train|sweep"      # regular expression: command words of a simulation
+progress_dir = ".run_progress"               # folder name of the progress files
+schema_prefix = "clusterwarden"
+
+[release]                                    # core/release_board.py, see docs/RELEASE.md
+code_dir = "/home/alice/.local/lib/clusterwarden/live/core"   # the installed copy of core/ that the two services run
+archive_dir = "/home/alice/.local/state/clusterwarden/releases"   # backups and logs of the releases (private)
+upload_unit = "clusterwarden-upload.service" # systemd user service of the uploader
+
+[submit]                                     # how the board tells formal runs, tests and scripts apart
+records_dir = "/home/alice/project/submit/records"   # one sub-<8 hex>.json per submission; the folder may be absent
+job_prefix = "cwsub"                         # (word) job names <prefix>_<8 hex>_<stage>_<family> point to their record
+test_stages = "^preflight|smoke"             # regular expression: stages that are tests
+formal_stages = "^prepare$"                  # regular expression: stages that build a part of a formal run

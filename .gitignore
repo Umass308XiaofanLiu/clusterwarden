@@ -1,0 +1,25 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+node_modules/
+demo/out/
+
+# Your own project configuration and everything the uploader keeps stay outside the repository.
+# These names are listed so that a copy made here by mistake is never committed.
+/projects/*
+!/projects/example/
+gate.json
+hosts.json
+state.json
+live.toml
+wrangler.toml
+FIRST_UPLOAD.json
+REDIRECTS.json
+HOLD
+ssh_hosts.txt
+*.pid
+*.lock
+*.token
+*.key
+.env*
