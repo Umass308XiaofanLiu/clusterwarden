@@ -1,0 +1,3 @@
+#!/bin/sh
+# Demo stand-in for `bash`: prints invented data, contacts nothing.
+exec python3 "$(dirname "$0")/../synthetic.py" bash "$@"

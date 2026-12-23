@@ -1,0 +1,3 @@
+#!/bin/sh
+# Demo stand-in for `agy`: not available in the demo.
+exit 1
