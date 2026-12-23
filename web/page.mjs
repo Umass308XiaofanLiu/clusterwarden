@@ -986,7 +986,7 @@ const OVERVIEW_DETAIL = String.raw`function renderOverviewDetail(data) {
   const jrender=()=>{
     jb.replaceChildren();
     if(!haveJL){add(jb,"p","ov-muted ov-empty","作业清单还没有采到（下一次刷新后出现）");return;}
-    const isOther=it=>it.r[12]==="其他用户"||it.kind==="其他用户",isLeft=it=>!isOther(it)&&(it.r[12]==="登记残留"||(it.r[12]==="仅登记"&&it.r[11]==="已结束")),mine=items.filter(it=>!isOther(it)&&!isLeft(it)),others=items.filter(isOther),lefts=items.filter(isLeft);
+    const isOther=it=>it.r[12]==="其他用户"||it.kind==="其他用户",isLeft=it=>!isOther(it)&&(it.r[12]==="登记残留"||(it.r[12]==="仅登记"&&it.r[11]==="已结束")),isHeld=it=>it.r[11]==="暂停"&&!isOther(it),helds=items.filter(isHeld),mine=items.filter(it=>!isOther(it)&&!isLeft(it)&&!isHeld(it)),others=items.filter(isOther),lefts=items.filter(isLeft);
     if(!mine.length)add(jb,"p","ov-muted ov-empty","没有运行或排队的作业");
     const gOrder=jGroup==="plat"?["@CLUSTER_TITLE@","@SERVER@","@WSLHOST@","@CONTROL@"]:["仿真","测试","脚本","仅登记","其他"];
     const gOf=it=>jGroup==="plat"?it.plat:it.kind;
@@ -1083,10 +1083,25 @@ const OVERVIEW_DETAIL = String.raw`function renderOverviewDetail(data) {
       for(const it of [...lefts].sort(cmp))jrow(it,ld);
     }
     if(others.length){
+      // Folded; the summary line says in short what they use on every machine.
       const od=add(jb,"details","ov-jfails ov-jothers");if(window.__ovOthersOpen)od.open=true;od.addEventListener("toggle",()=>{window.__ovOthersOpen=od.open;});
-      add(od,"summary","ov-muted","其他用户的进程");
+      const real=others.filter(it=>it.r[0]!=="无"),parts=[];
+      for(const h of [...new Set(others.map(it=>it.plat))]){const l=real.filter(it=>it.plat===h),cores=l.reduce((a,it)=>a+(Number.isFinite(it.r[3])?it.r[3]:0),0);
+        if(/^@CLUSTER_TITLE@$/i.test(h)){const pct=l.map(it=>/已用 (\d+)%/.exec(it.r[13]||"")).find(Boolean);if(pct)parts.push("@CLUSTER_TITLE@ 全集群已用 "+pct[1]+"%");}
+        else parts.push(l.length?h+" 约 "+fmt(Math.round(cores))+" 核（"+l.length+" 人）":h+" 无");}
+      add(od,"summary","ov-muted","其他用户的进程"+(parts.length?"："+parts.join(" · "):""));
       if(!headed)jhead(od);
-      for(const it of [...others].sort(cmp))jrow(it,od);
+      for(const it of [...real].sort(cmp))jrow(it,od);
+    }
+    if(helds.length){
+      // Jobs we hold ourselves: folded, one line per package with what it waits for.
+      const hd=add(jb,"details","ov-jfails");if(window.__ovHeldOpen)hd.open=true;hd.addEventListener("toggle",()=>{window.__ovHeldOpen=hd.open;});
+      add(hd,"summary","ov-muted","我们主动暂停 "+helds.reduce((a,it)=>a+it.n,0)+"（"+helds.reduce((a,it)=>a+(+(/^其余 (\d+) 个包/.exec(it.name)||[0,1])[1]),0)+" 个包）");
+      for(const it of helds){const r=it.r,row=add(hd,"div","ov-jrow ov-jfail"),nm=add(row,"span","ov-jname",it.name+(it.n>1?" × "+it.n:""));
+        nm.title=[r[13],r[15]].filter(Boolean).join("\n");
+        add(row,"span","ov-muted ov-jmeta",it.plat+(r[13]?" · "+r[13]:"")).title=[r[13],r[15]].filter(Boolean).join("\n");
+        add(row,"span","ov-jtrack ov-jnone");
+        add(row,"span","ov-jleft"+(/^在等/.test(r[19]||"")?"":" ov-muted"),(r[19]||"没有写明在等什么")+(it.run!=null?" · 已停 "+span(it.run):""));}
     }
     // Detail panel of an ended row (失败 / 主动取消): 状态说明 and 中文说明 from the two extra columns of the row, and the element ids
     // of a merged row. A payload from before those columns (rows of five cells) gets no button and renders as it always did.
@@ -1117,6 +1132,15 @@ const OVERVIEW_DETAIL = String.raw`function renderOverviewDetail(data) {
       for(const [name,list] of byName){const row=add(dd,"div","ov-jrow ov-jfail");add(row,"span","ov-jname",name+(total(list)>1?" × "+total(list):""));
         const ids=list.map(r=>r[0]);const m=add(row,"span","ov-muted ov-jmeta",ids.length>3?ids.slice(0,3).join("、")+" 等":ids.join("、"));m.title=ids.join("、");
         add(row,"span","ov-jtrack ov-jnone");const long=Math.max(...list.map(r=>dur(r[3])??0));add(row,"span","ov-jleft ov-ok","完成"+(long?" · 最长 "+span(long):""));}}
+    {const IR=rows("问题登记");if(IR.length){
+      // Issue register: counts and the oldest unsolved entries, folded.
+      const xd=add(jb,"details","ov-jfails");if(window.__ovIssuesOpen)xd.open=true;xd.addEventListener("toggle",()=>{window.__ovIssuesOpen=xd.open;});
+      add(xd,"summary","ov-muted","问题登记："+(IR[0][4]||""));
+      for(const r of IR.slice(1)){const row=add(xd,"div","ov-jrow ov-jfail");
+        add(row,"span","ov-jname",r[4]).title=r[4];
+        add(row,"span","ov-muted ov-jmeta",r[0]+" · "+r[3]+" 发现");
+        add(row,"span","ov-jtrack ov-jnone");
+        add(row,"span","ov-jleft"+(/数字|中断/.test(r[2]||"")?" ov-bad":" ov-muted"),r[1]+" · "+r[2]);}}}
     jc.dataset.jg=jGroup;
     fitCols(jc,{key:"ovJobCols2",n:11,fixed:{0:8,10:40},hide:()=>jGroup==="plat"?3:2,shrink:[[1,90],[3,36],[8,36],[7,52]],grow:1,wideGrow:10,wide:()=>matchMedia("(min-width:901px)").matches&&!!jc.parentElement?.lastElementChild?.matches(".ov-folded,.ov-closed")&&!jc.matches(".ov-folded,.ov-closed"),row:".ov-jr",head:".ov-jhead",cssVar:"--jcols",hook:"__ovJobApply",fresh:true});
   };
@@ -1319,7 +1343,7 @@ const I18N_JS = String.raw`/* Language switch (zh default, en). One dictionary +
     ["作业", "Job"], ["类型", "Type"], ["状态说明：", "Status note: "], ["状态说明", "Status note"], ["状态", "State"], ["进度", "Progress"],
     ["预计剩余", "Est. remaining"], ["剩余", "Left"], ["详情", "Details"], ["收起", "Hide"], ["命令", "Command"], ["登记", "Registration"],
     ["脚本 · 目录", "Script · directory"], ["脚本", "Script"], ["仿真", "Simulation"], ["测试", "Test"], ["仅登记，没有进程", "Registered only, no process"], ["仅登记", "Registered only"],
-    ["登记残留", "Stale registration"], ["未登记", "Unregistered"], ["其他用户的进程", "Other users' processes"], ["其他用户", "Other users"], ["其他", "Other"],
+    ["登记残留", "Stale registration"], ["未登记", "Unregistered"], ["其他用户的进程", "Other users' processes"], ["别人在用多少", "In use by others"], ["没有写明在等什么", "Reason not written down"], ["我们课题组", "Our group"], ["整个集群", "Whole cluster"], ["没有其他用户在跑程序", "No other user is running anything"], ["未取得", "Not read"], ["其他用户", "Other users"], ["其他", "Other"],
     ["服务与其他", "Services and other"], ["本地模型", "Local models"], ["服务", "Service"], ["常驻服务", "Resident service"],
     ["中文说明", "Description (zh)"], ["未填写中文说明", "Description not filled in"],
     ["未填写。启动任务的人可以在 @BOARD_DIR_SHOWN@/JOB_DESC_zh.tsv 里补一行。", "Not filled in. Whoever starts the task can add a line in @BOARD_DIR_SHOWN@/JOB_DESC_zh.tsv."],

@@ -178,7 +178,7 @@ def check(describe, snap=None, page=None, unavailable=None, now=None, uploader=U
         m = re.search(r"(\d+)", str(r["编号"] or ""))
         if r["状态"] not in ("运行", "排队", "等待", "暂停") or not m:
             continue
-        if re.fullmatch(r"其余 \d+ 项", str(r["名称"])):
+        if re.fullmatch(r"其余 \d+ (项|个包)", str(r["名称"])):
             merged += 1
             continue
         plat, base = platform_of(r["平台"]), m[1]

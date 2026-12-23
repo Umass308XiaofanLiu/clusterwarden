@@ -206,6 +206,8 @@ fi
 emit work df -B1 -P @CLUSTER_WORK@
 emit sprio sprio -h -o '%r|%Y'
 emit share sshare -h -P -a -A @CLUSTER_ACCOUNT@ -o User,FairShare,LevelFS
+emit groupuse squeue -h -A @CLUSTER_ACCOUNT@ -t R -O 'UserName:0|,tres-alloc:0'
+emit clusteruse sinfo -h -N -O 'NodeList:0|,CPUsState:0|,Memory:0|,AllocMem:0'
 emit shortq squeue -h -u "$USER" -q short -o '%i'
 emit starts sacct -a -X -n -P -S now-1hours -E now -s R,CD,F,TO,PR,CA,NF,OOM -o Partition,Eligible,Start,AllocCPUS,AllocTRES
 emit jobres squeue --array -h -u "$USER" -o '%i|%A|%N|%m|%C|%o|%Z'
@@ -334,6 +336,12 @@ ps -eo pid=,pcpu=,rss=,comm= --sort=-pcpu |
         pstat "$pid"
         printf 'PROC %s|%s|%s|%s|%s\n' "$pid" "$pcpu" "$rss" "$PA" "$comm"
     done
+step others
+# What the other login users of this machine take: user, % of one core, KiB, processes, top program.
+# Accounts of people start at 1000; a container's programs run as root and count when they are python.
+ps -eo uid=,user:32=,pcpu=,rss=,comm= --sort=-pcpu |
+    awk -v me="$EUID" '$1 != me && $1 != 65534 && ($1 >= 1000 || $5 ~ /^python/) {c[$2]+=$3; m[$2]+=$4; n[$2]++; if (!($2 in t)) t[$2]=$5}
+        END {for (u in c) if (c[u] >= 5 || m[u] >= 1048576) printf "OUSE %s %.0f %.0f %d %s\n", u, c[u], m[u], n[u], t[u]; print "OUSE_OK"}'
 step jobs
 # Stop listing processes once the read has run RB_JOBS_DEADLINE seconds (default 15, below every caller's
 # limit), so a slow machine still shows its CPU, memory, disks and queue; the TRUNC line says where it stopped.
@@ -724,6 +732,13 @@ def job_descriptions(board):
                 continue
             rows.append([fields[0], fields[1][:600], *(f[:40] for f in fields[2:4])])
     return rows[-5000:]
+
+
+def hold_reasons(board):
+    """What each package we hold waits for: {"<submit.job_prefix>_<8 hex>" or "<platform>:<job id>": text} from HOLDS_zh.tsv
+    (key<TAB>what it waits for<TAB>author<TAB>time ET; the later line wins)."""
+    rows = (line.split("\t") for line in read(board / "HOLDS_zh.tsv").splitlines())
+    return {f[0].strip(): f[1].strip()[:80] for f in rows if len(f) >= 2 and f[0].strip() and f[1].strip()}
 
 
 TRACKING_ROOT = Path(TRACK_ROOT)
@@ -2061,6 +2076,32 @@ def cluster_parts(groups):
 SCHED_REF_CPU_MIB, SCHED_REF_GPU_MIB, SCHED_REF_GPU_CORES, SCHED_REF_VRAM = 4096, 16384, 4, 23
 
 
+def cluster_usage(g):
+    """Cores and memory in use: every user of our group, and the whole cluster. None = not read."""
+    out = {"group": None, "cluster": None}
+    text, error = g.get("groupuse", ("", "missing"))
+    if not error:
+        users = {}
+        for line in text.splitlines():
+            user, _, tres = line.partition("|")
+            cpu, mem = re.search(r"(?:^|,)cpu=(\d+)", tres), re.search(r"(?:^|,)mem=([0-9.]+)([KMGT]?)", tres)
+            if user.strip() and cpu:
+                u = users.setdefault(user.strip()[:40], [0, 0])
+                u[0] += int(cpu[1])
+                u[1] += int(float(mem[1]) * 1024 ** ("KMGT".find(mem[2] or "M") + 1)) if mem else 0
+        out["group"] = users
+    text, error = g.get("clusteruse", ("", "missing"))
+    nodes = {}
+    for line in text.splitlines() if not error else ():
+        f = [x.strip() for x in line.split("|")]
+        cpu = re.fullmatch(r"(\d+)/\d+/\d+/(\d+)", f[1]) if len(f) == 4 else None
+        if cpu and f[2].isdecimal() and f[3].isdecimal():
+            nodes[f[0]] = (int(cpu[1]), int(cpu[2]), int(f[3]) * 2 ** 20, int(f[2]) * 2 ** 20)
+    if nodes:
+        out["cluster"] = [sum(x) for x in zip(*nodes.values())]
+    return out
+
+
 def cluster_sched(g, now, jobs, pending):
     share, share_error = g.get("share", ("", "missing sshare section"))
     fairshare = level = None
@@ -2070,7 +2111,7 @@ def cluster_sched(g, now, jobs, pending):
             continue
         if not f[0] and level is None:
             level = float(f[2]) if re.fullmatch(r"[0-9.]+", f[2]) else None
-        elif f[0].split("_")[0] == os.environ.get("CLUSTER_USER", CLUSTER_USER) and re.fullmatch(r"[0-9.]+", f[1]):
+        elif os.environ.get("CLUSTER_USER", CLUSTER_USER) in (f[0], f[0].split("_")[0]) and re.fullmatch(r"[0-9.]+", f[1]):
             fairshare = float(f[1])
     score = 5000 + 100 + round(500 * fairshare) if fairshare is not None else None
     prio, prio_error = g.get("sprio", ("", "missing sprio section"))
@@ -2243,7 +2284,7 @@ def cluster_data(raw, error, sim, now):
             by_id[k]["cpu_ids"] = cids.strip()[:80]
     sched = cluster_sched(g, now, jobs, pending)
     my_uid = (g.get("myuid", ("", None))[0] or "").strip()
-    return dict(parts=parts, gpu_summary=gpu_summary, sched=sched, jobs=jobs, states=states, pending=pending, near=near, failures=failures, cancelled=cancelled, finished=finished,
+    return dict(parts=parts, usage=cluster_usage(g), gpu_summary=gpu_summary, sched=sched, jobs=jobs, states=states, pending=pending, near=near, failures=failures, cancelled=cancelled, finished=finished,
                 my_uid=my_uid if my_uid.isdecimal() else None,
                 queue_error=queue_error, accounting_error=accounting_error, array_error=array_error,
                 completed={k: len(v) for k, v in completed.items()}, completed_ids={k: sorted(v) for k, v in array_all.items()}, work=space,
@@ -2384,6 +2425,11 @@ def local_data(raw, error, name):
             d.setdefault("pid_psr", {})[int(fields[0])] = int(fields[1])
         elif kind == "OTHER" and len(fields) == 1 and fields[0].isdecimal():
             d.setdefault("other_pids", []).append(int(fields[0]))
+        elif kind == "OUSE_OK":
+            d.setdefault("other_use", [])
+        elif kind == "OUSE" and len(fields) == 5 and all(x.isdecimal() for x in fields[1:4]):
+            d.setdefault("other_use", []).append([fields[0][:40], round(int(fields[1]) / 100, 1), int(fields[2]) * 1024,
+                                                  int(fields[3]), fields[4][:30]])
         elif kind == "TRUNC":
             # The process list stopped at its deadline: sums over the listed processes (measured cores, RSS, worker
             # counts, unregistered cores) are partial and are marked so on the board.
@@ -5526,7 +5572,7 @@ def main(board, script):
     snapshot = dict(ts_utc=now.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     ts_et=now.strftime("%Y-%m-%d %H:%M:%S %Z"), hour_et=now.strftime("%H:%M %Z"),
                     epoch=now.timestamp(), windows=windows, windows_error=windows_error,
-                    **{CLUSTER: cluster}, local=local, tasks=tasks, cores=reservations, job_desc=job_descriptions(board),
+                    **{CLUSTER: cluster}, local=local, tasks=tasks, cores=reservations, job_desc=job_descriptions(board), holds=hold_reasons(board),
                     claude_usage=claude_usage, codex_usage=codex_usage,
                     disks_below_floor=disk_stops(local, cluster))
     snapshot["arrays"] = arrays

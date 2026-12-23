@@ -235,6 +235,10 @@ const detailSections = {
       "登记状态"
     ]
   ],
+  "问题登记": [
+    "作业",
+    ["编号", "状态", "影响", "发现日期", "问题"]
+  ],
   "作业清单": [
     "作业",
     ["名称", "类型", "平台", "核数", "核号或节点", "内存 GB", "内存来源", "已运行秒", "时限秒", "进度", "预计剩余秒", "状态", "核对", "中文说明", "登记", "编号", "命令", "元素数", "在忙核数", "等待原因", "跟踪"]
@@ -282,7 +286,7 @@ function validSections(sections) {
       (section.note == null || typeof section.note === 'string') && Array.isArray(section.rows) &&
       section.rows.every(row => Array.isArray(row) && row.length === section.columns.length &&
         row.every(value => value === null || typeof value === 'string' || Number.isFinite(value)));
-  }) && Object.keys(detailSections).every(title => ['@CLUSTER_TITLE@ GPU 汇总','@CLUSTER_TITLE@ GPU 分区','@CLUSTER_TITLE@ 排队前景','@CLUSTER_TITLE@ 调度状态','@CLUSTER_TITLE@ 近期失败','作业清单','用量曲线'].includes(title) || seen.has(title));
+  }) && Object.keys(detailSections).every(title => ['@CLUSTER_TITLE@ GPU 汇总','@CLUSTER_TITLE@ GPU 分区','@CLUSTER_TITLE@ 排队前景','@CLUSTER_TITLE@ 调度状态','@CLUSTER_TITLE@ 近期失败','作业清单','用量曲线','问题登记'].includes(title) || seen.has(title));
 }
 
 function windowType(name) {
@@ -363,6 +367,8 @@ function herdrGroups(groups) {
     .map(g => ({group:g.group, ws:g.ws, model:g.model, rows:g.rows.map(r => r.slice())}));
 }
 function richSnapshot(obj) {
+  // A section this Worker does not know is dropped, so a newer collector never blanks the page.
+  if (Array.isArray(obj.sections)) obj = {...obj, sections:obj.sections.filter(x => x && Object.hasOwn(detailSections,x.title))};
   if (typeof obj.board_text !== S || !isoUtc(obj.generated_at) || !isoUtc(obj.observed_at) ||
       !validSections(obj.sections) || !Array.isArray(obj.windows)) return null;
   const seen = new Set();

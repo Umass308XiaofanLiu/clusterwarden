@@ -119,6 +119,10 @@ SUBMIT_PREFIX = _word(_c["submit"]["job_prefix"], "submit.job_prefix")
 TEST_STAGES = _c["submit"]["test_stages"]        # regular expression: stages that are tests
 FORMAL_STAGES = _c["submit"]["formal_stages"]    # regular expression: stages that build a part of a formal run
 
+# ---------------------------------------------------------------- issue register (optional; board_detail.py issue_rows)
+ISSUES_DB = _c.get("issues", {}).get("database", "")     # SQLite file; empty: the page has no such section
+ISSUES_TABLE = _word(_c.get("issues", {}).get("table", "issues"), "issues.table")
+
 _VALUES = {k: str(v) for k, v in list(globals().items()) if k.isupper() and not k.startswith("_") and isinstance(v, (str, int))}
 _PLACEHOLDER = re.compile(r"@([A-Z][A-Z0-9_]*)@")
 

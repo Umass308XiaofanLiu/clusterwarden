@@ -9,11 +9,13 @@ import json
 import math
 import os
 import re
+import sqlite3
 import tempfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from settings import CLUSTER, CLUSTER_TITLE, CONTROL, SERVER, SERVER_GPU, T, TRACK_FEED, WSLHOST
+from settings import (CLUSTER, CLUSTER_TITLE, CONTROL, ISSUES_DB, ISSUES_TABLE, SERVER, SERVER_GPU, SUBMIT_PREFIX, T, TRACK_FEED,
+                      WSLHOST)
 
 try:  # status notes ("状态说明"); a missing module leaves the job list as before
     import job_status_note as jsn
@@ -278,6 +280,10 @@ SECTION_SPECS = {
     '作业清单': (
         '作业', ['名称', '类型', '平台', '核数', '核号或节点', '内存 GB', '内存来源', '已运行秒', '时限秒', '进度', '预计剩余秒', '状态', '核对', '中文说明', '登记', '编号', '命令', '元素数', '在忙核数', '等待原因', '跟踪'],
         T('排队行的已运行秒是已经排队或等待的时长；状态“排队”是在等资源，“等待”是在等前置作业结束，等待原因写明等的是什么。同名、同分区、同状态的 @CLUSTER_TITLE@ 数组元素合并为一行：进度为各元素时隙之和，剩余取最慢的一个。本地作业的在忙核数是绑定核里此刻正在忙的核数（1 秒采样）。@CLUSTER_TITLE@ 来自调度器；本地来自每台机器的进程扫描，登记只用来补任务名并核对。进度取自已有运行记录和检查点。少于三个采样点时，预计剩余时间带 ~。'),
+    ),
+    '问题登记': (
+        '作业', ['编号', '状态', '影响', '发现日期', '问题'],
+        '第一行是合计，其余是影响报告数字或会中断运行、仍未解决的问题，先到期的在前。',
     ),
     '窗口任务登记': (
         '作业', ['窗口', '登记标题', '登记状态', '登记人', '登记时间 · ET'],
@@ -645,6 +651,95 @@ def extra_progress(s, secs):
                 j["board_progress"] = prog
 
 
+def other_use_rows(s):
+    """What others use, one row per user and machine, and for the cluster our group and the whole cluster. These rows are never cut when the page has to shrink."""
+    def row(name, host, cores, mem, text):
+        return [name, "其他用户", host, cores, None, gb(mem) if mem is not None else None, "实测", None, None, None, None,
+                LOCAL_PROCESS_STATE, "其他用户", text, None, None, None, 1, None, None, None]
+    out = []
+    for host, p in local_map(s).items():
+        cards = {}
+        for card in p.get("gpu") or []:
+            for user in card.get("others") or []:
+                cards.setdefault(user, []).append(str(card["id"]))
+        use = p.get("other_use")
+        if use is None:
+            out.append(row("—", host, None, None, "这一分钟没有取得其他用户的占用"))
+            continue
+        for user, cores, mem, n, top in sorted(use, key=lambda u: -u[1])[:4]:
+            gpu = cards.pop(user, None)
+            out.append(row(user, host, cores, mem, f"{n} 个进程，最忙的是 {top}" + (f"，在用 GPU {'、'.join(gpu)}" if gpu else "")))
+        for user, gpu in cards.items():
+            out.append(row(user, host, 0, None, f"在用 GPU {'、'.join(gpu)}"))
+        if len(use) > 4:
+            rest = sorted(use, key=lambda u: -u[1])[4:]
+            out.append(row(f"另外 {len(rest)} 人", host, round(sum(u[1] for u in rest), 1), sum(u[2] for u in rest), None))
+        if not use and not cards:
+            out.append(row("无", host, 0, None, "没有其他用户在跑程序"))
+    usage = s[CLUSTER].get("usage")
+    if usage:
+        users = usage.get("group")
+        if users is None:
+            out.append(row("我们课题组", CLUSTER_TITLE, None, None, "这一分钟没有取得"))
+        else:
+            top = sorted(users.items(), key=lambda u: -u[1][0])
+            out.append(row("我们课题组", CLUSTER_TITLE, sum(u[0] for u in users.values()), sum(u[1] for u in users.values()),
+                           "、".join(f"{name.split('_')[0]} {u[0]} 核" for name, u in top[:5]) or "没有作业在跑"))
+        c = usage.get("cluster")
+        out.append(row("整个集群", CLUSTER_TITLE, c[0], c[2], f"共 {c[1]} 核，已用 {round(100 * c[0] / max(1, c[1]))}%；共 {gb(c[3])} GB 内存") if c
+                   else row("整个集群", CLUSTER_TITLE, None, None, "这一分钟没有取得"))
+    return out
+
+
+def fold_held(rows, holds):
+    """One short row per package that we hold (the page keeps them folded), with what it waits for."""
+    held, rest = {}, []
+    for r in rows:
+        if r[11] != "暂停":
+            rest.append(r)
+            continue
+        m = re.match(SUBMIT_PREFIX + r"_[0-9a-f]{8}", str(r[0]))
+        held.setdefault((_row_platform_key(r[2]), m[0] if m else r[0]), []).append(r)
+    for (plat, pack), group in held.items():
+        ids = list(dict.fromkeys(re.findall(r"\d{3,}", " ".join(re.sub(r"_(\[[^\]]*\]|\d+)", "", str(r[15] or "")) for r in group))))
+        why = holds.get(pack) or next((holds["%s:%s" % (plat, i)] for i in ids if "%s:%s" % (plat, i) in holds), None)
+        waits = [r[7] for r in group if isinstance(r[7], (int, float))]
+        main = next((g for g in group if "preflight" not in str(g[0]) and "series" not in str(g[0])), group[0])
+        r = [None] * len(main)
+        r[0], r[1], r[2], r[3] = main[0], main[1], CLUSTER_TITLE if plat == CLUSTER else plat, main[3]
+        r[7], r[11], r[12] = max(waits, default=None), "暂停", main[12]
+        r[13] = (main[13] or "")[:50] or None
+        r[15], r[17], r[19] = "、".join(ids)[:60], sum(x[17] or 1 for x in group), "在等：" + why if why else "没有写明在等什么"
+        rest.append(r)
+    return rest
+
+
+def issue_rows(db=ISSUES_DB, table=ISSUES_TABLE, keep=12):
+    """Counts and the unsolved entries that touch numbers or can stop a run, next due first, from the optional issue
+    register: a SQLite table with the columns id, state, affects, found_et, next_check and title_zh, only read. Empty
+    when no register is configured or it cannot be read."""
+    if not db:
+        return []
+    affects = dict(numbers="影响报告数字", crash="会中断运行")
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+        try:
+            n = dict(con.execute("SELECT state, count(*) FROM %s GROUP BY state" % table))
+            rows = con.execute("SELECT id, affects, substr(found_et,1,10), title_zh, coalesce(next_check,'') FROM " + table +
+                               " WHERE state IN ('open','symptom_only') AND affects IN ('numbers','crash') "
+                               "ORDER BY coalesce(next_check,'')='', next_check, id").fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return []
+    if not n:
+        return []
+    live = n.get("open", 0) + n.get("symptom_only", 0)
+    head = f"未解决 {live}，其中 {len(rows)} 个影响数字或会中断运行；已修待核实 {n.get('fixed_unverified', 0)}"
+    return [["合计", None, None, None, head]] + [
+        [i, f"期限 {due[5:16]}" if due else "未定期限", affects[a], d, t[:90]] for i, a, d, t, due in rows[:keep]]
+
+
 def resource_sections(s, note_box=None):
     sections = []
     def table(title, rows):
@@ -924,7 +1019,7 @@ def resource_sections(s, note_box=None):
         seen_slurm_ids = set()
         for j in p.get("jobs") or []:
             action, disp_state, nstate, check_col, sid, sq = _classify_local_job(j, slurm_queue, finished_ids)
-            if action == "skip_ended":
+            if action == "skip_ended" or check_col == "其他用户":  # other users: one summary row each (other_use_rows)
                 continue
             if action == "slurm":
                 seen_slurm_ids.add(sid)
@@ -1317,7 +1412,7 @@ def resource_sections(s, note_box=None):
             note = f"{note}；{unv_tag}" if (note and unv_tag not in note) else (note or unv_tag)
         row.extend([note, desc])
     fail_section["rows"] = fail_rows
-    table("作业清单", jobrows)
+    table("作业清单", fold_held(jobrows, s.get("holds") or {}) + other_use_rows(s))
     table("本地核登记", ([r["host"],(r["cores"] or "")[:40],(r["run"] or "")[:100],r["owner"],(r["since"] or "")[:40],"登记过期" if r.get("stale") else "已登记"] for r in s["cores"]))
     recent={}
     when=dt.datetime.fromtimestamp(s["epoch"],ET)
@@ -1326,6 +1421,9 @@ def resource_sections(s, note_box=None):
         if stamp is not None and stamp>=recent.get(rec["window"],(0,None))[0]:
             recent[rec["window"]]=(stamp,rec)
     table("窗口任务登记", ([(str(rec.get(k))[:80] if k in ("task", "state") and rec.get(k) is not None else rec.get(k)) for k in ("window","task","state","owner","since")] for _,rec in sorted(recent.values(),key=lambda item:item[0],reverse=True)))
+    issues = issue_rows()
+    if issues:
+        table("问题登记", issues)
     return sections
 
 
@@ -1446,7 +1544,7 @@ CLEAR_TEXT_STEPS = ((T("@CLUSTER_TITLE@ 近期失败"), "中文说明"), (T("@CL
                     ("作业清单", "跟踪"), ("作业清单", "命令"))
 # Rows are capped first; the job descriptions go last, because a page without them is of little use.
 PRE_CAP_STEPS = ((T("@CLUSTER_TITLE@ 近期失败"), 40), (T("@CLUSTER_TITLE@ 近期失败"), 25), (T("@CLUSTER_TITLE@ GPU"), 30),
-                 ("作业清单", 60), ("作业清单", 45), ("作业清单", 30))
+                 ("作业清单", 60), ("作业清单", 45), ("作业清单", 38), ("作业清单", 30))
 LAST_CLEAR_STEPS = (("作业清单", "中文说明"),)
 # Last resort if row counts still exceed budget: platform-fair, count-preserving caps (never wipe cluster 近期失败 to 0).
 ROW_CAP_STEPS = ((T("@CLUSTER_TITLE@ 近期失败"), 40), (T("@CLUSTER_TITLE@ 近期失败"), 25), (T("@CLUSTER_TITLE@ 近期失败"), 12),
@@ -1626,6 +1724,21 @@ def _rollup_job_rows(grp_items, state=None):
 
 
 def _cap_job_rows(rows, keep):
+    """The rows about other users always stay; held packages and the other rows are capped apart."""
+    others = [r for r in rows if r[12] == "其他用户"]
+    held = [r for r in rows if r[11] == "暂停"]
+    if len(held) > max(12, keep // 2):
+        n = max(12, keep // 2) - 1
+        tail = held[n:]
+        held = held[:n]
+        for plat in dict.fromkeys(_row_platform_key(r[2]) for r in tail):  # one line per machine, so that its count stays right
+            group = [r for r in tail if _row_platform_key(r[2]) == plat]
+            held.append(_rollup_job_rows(group, state="暂停"))
+            held[-1][0], held[-1][19] = "其余 %d 个包" % len(group), "网页放不下，只列出前 %d 个包" % n
+    return _cap_live_rows([r for r in rows if r[12] != "其他用户" and r[11] != "暂停"], keep) + held + others
+
+
+def _cap_live_rows(rows, keep):
     """Cap 作业清单 to at most `keep` rows with per-platform round-robin quotas and count-preserving
     (platform, state) rollups, keeping active Slurm and 待核实 rows ahead of non-Slurm 本地进程.
     Mixed-state array rows carry their per-state counts independently through overflow."""
@@ -1860,17 +1973,18 @@ def validate_detail(data):
         if title in found or title not in SECTION_SPECS:
             raise ValueError("invalid section title")
         found.add(title)
-        group, columns, note = SECTION_SPECS[title]
+        group, columns, _ = SECTION_SPECS[title]
         if title == T("@CLUSTER_TITLE@ 近期失败") and part["columns"] == columns[:5]:
             columns = columns[:5]      # five-column form written before 状态说明 / 中文说明 existed
-        if (part["group"], part["columns"], part["note"]) != (group, columns, note):
+        # The explanation may have another wording (written by an older or newer collector): that never stops the page.
+        if (part["group"], part["columns"]) != (group, columns) or not isinstance(part["note"], str) or len(part["note"]) > 1000:
             raise ValueError("invalid section schema")
         if not isinstance(part["rows"], list):
             raise ValueError("invalid rows")
         for row in part["rows"]:
             if not isinstance(row, list) or len(row) != len(columns) or not all(map(scalar, row)):
                 raise ValueError("invalid detail row")
-    required = set(SECTION_SPECS) - {T("@CLUSTER_TITLE@ GPU 汇总"), T("@CLUSTER_TITLE@ GPU 分区"), T("@CLUSTER_TITLE@ 排队前景"), T("@CLUSTER_TITLE@ 调度状态"), T("@CLUSTER_TITLE@ 近期失败")}
+    required = set(SECTION_SPECS) - {T("@CLUSTER_TITLE@ GPU 汇总"), T("@CLUSTER_TITLE@ GPU 分区"), T("@CLUSTER_TITLE@ 排队前景"), T("@CLUSTER_TITLE@ 调度状态"), T("@CLUSTER_TITLE@ 近期失败"), "问题登记"}
     if not required <= found:
         raise ValueError("incomplete section inventory")
     windows = data["windows"]

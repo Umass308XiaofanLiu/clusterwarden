@@ -61,6 +61,8 @@ def cluster():
     block("work", ["Filesystem 1-blocks Used Available Capacity Mounted", f"store {10240 * GIB} {6200 * GIB} {4040 * GIB} 61% /work/example"])
     block("sprio", ["cpu|5900", "cpu|5100", "gpu|7000", "gpu|6800", "cpu-preempt|4200"])
     block("share", ["|0.420000|0.91", "alice|0.420000|0.91"])
+    block("groupuse", ["alice|cpu=32,mem=128G,node=4,billing=32", "bob|cpu=64,mem=256G,node=1,billing=64"])
+    block("clusteruse", [f"{part}-n{i:02d}|{cores - idle}/{idle}/0/{cores}|256000|180000" for part, (n, cores, idle) in CPU_NODES.items() for i in range(n)])
     block("shortq", [])
     block("starts", [f"{p}|{iso(w + 20)}|{iso(20)}|{4 if g else 1}|{'gres/gpu=1' if g else 'cpu=1'}"
                      for p, g in (("cpu", 0), ("cpu-preempt", 0), ("gpu", 1), ("gpu-preempt", 1)) for w in range(1, 13)])
@@ -104,6 +106,7 @@ def local(host):
         else:
             out.append(f"NVIDIA_FB {i}, {fill[i] * 1024}, {size * 1024}, {(size - fill[i]) * 1024}, NVIDIA RTX 6000")
         out.append(f"GPUUSE {i}, {87 if fill[i] > 5 else 0}")
+    out += [*(["OUSE carol 1250 9437184 3 python"] if host == "atlas" else []), "OUSE_OK"]
     for pid, job, k in pids(host):
         cpu = 100 * job[3] / 4
         out += [f"PROC {pid}|{cpu:.1f}|{8 * 2 ** 20}|0-{m['cores'] - 1}|python",

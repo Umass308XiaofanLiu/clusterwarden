@@ -44,3 +44,39 @@ def test_write_a_missing_description(server, minute):
     assert server.write_description("hpc", "4991", later, "train_small", later, later, dry_run=False)["ok"]
     assert table.read_text(encoding="utf-8").startswith(before) and "train_small" in table.read_text(encoding="utf-8")[len(before):]
     assert server.list_missing_descriptions()["count"] == 0
+
+
+def test_ask_for_missing_facts_and_apply_the_answer(server, minute, tmp_path, monkeypatch):
+    import json
+    sent, ask = [], tmp_path / "ask"
+    monkeypatch.setenv("CLUSTERWARDEN_INFO_REQ_DIR", str(ask))
+    monkeypatch.setenv("CLUSTERWARDEN_OVERRIDES_PATH", str(tmp_path / "JOB_OVERRIDES.tsv"))
+    monkeypatch.setattr(server, "_send_line", lambda *line: sent.append(line) or {"returncode": 0})
+    table = minute.board / "JOB_DESC_zh.tsv"
+    before = table.read_bytes()
+    try:
+        table.write_bytes(b"".join(x for x in before.splitlines(True) if not x.startswith(b"train_large_gpu\t")))
+        assert ("hpc", "5010") in [(r["platform"], r["job_id"]) for r in server.list_incomplete_rows()["incomplete"]]
+        asked = server.request_info("hpc", "5010")
+        assert asked["ok"] and [x[:2] for x in sent] == [("agents:opencode_01", "agents:claude_01")]
+        assert server.request_info("hpc", "5010")["status"] == "ALREADY_OPEN" and len(sent) == 1      # one open request per row
+        answer = dict(asked["answer_template"], what="", description_zh="大模型训练，检查完整数据集", expected_cores=8)
+        path = ask / "hpc_5010.json"
+        path.write_text(json.dumps(dict(answer, rss_gb=3)), encoding="utf-8")
+        assert not server.apply_info("hpc", "5010")["ok"]          # a measured or unknown field is refused
+        path.write_text(json.dumps(answer), encoding="utf-8")
+        done = server.apply_info("hpc", "5010")
+        assert done["ok"], done
+        assert "大模型训练" in table.read_text(encoding="utf-8") and "5010" in (tmp_path / "JOB_OVERRIDES.tsv").read_text(encoding="utf-8")
+    finally:
+        table.write_bytes(before)
+
+
+def test_final_page_is_checked_without_sending(server, minute, monkeypatch):
+    import json
+    deploy = minute.out / "deploy"
+    (deploy / "live.toml").write_text(f'board_path = "{minute.board / "BOARD.web.md"}"\nssh_hosts_file = "{deploy / "ssh_hosts.txt"}"\n')
+    (deploy / "state.json").write_text(json.dumps({"source_utc": minute.payload["observed_at"]}))
+    monkeypatch.setattr(server, "_send_line", lambda *line: pytest.fail("sent a message"))
+    seen = server.check_final_page(send=False)
+    assert seen["job_rows"] == 13 and seen["problem_count"] == 0, seen

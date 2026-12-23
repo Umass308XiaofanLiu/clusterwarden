@@ -1,7 +1,7 @@
 # The project configuration of ClusterWarden: the only place for names, hosts, users and paths.
 # Copy this file to a folder OUTSIDE the repository, fill it in, and set
 #     export CLUSTERWARDEN_CONFIG=/path/to/your/project.toml
-# Every key is required. Names marked (word) are a letter followed by letters, digits or underscores.
+# Every key is required, except the optional section at the end. Names marked (word) are a letter followed by letters, digits or underscores.
 
 [cluster]                                    # the shared Slurm cluster
 name = "hpc"                                 # (word) ssh host name; also the key of its data
@@ -86,3 +86,11 @@ records_dir = "/home/alice/project/submit/records"   # one sub-<8 hex>.json per 
 job_prefix = "cwsub"                         # (word) job names <prefix>_<8 hex>_<stage>_<family> point to their record
 test_stages = "^preflight|smoke"             # regular expression: stages that are tests
 formal_stages = "^prepare$"                  # regular expression: stages that build a part of a formal run
+
+# Optional: an issue register shown on the page. Leave the section out and the page has no such part.
+# The table needs the columns id, state (open, symptom_only, fixed_unverified, fixed_verified, wont_fix, superseded),
+# affects (numbers, crash, speed, display, other), found_et, next_check (text, "YYYY-MM-DD HH:MM"; next_check may be
+# empty) and title_zh. The page lists the unsolved entries that affect numbers or can crash a run.
+# [issues]
+# database = "/home/alice/board/issues.sqlite"     # opened read-only
+# table = "issues"                                 # (word)

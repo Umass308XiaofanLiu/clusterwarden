@@ -9,6 +9,7 @@ shows the page on 127.0.0.1.
 """
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -22,6 +23,10 @@ DESCRIPTIONS = [("sweep_lr_cpu", "学习率扫描：比较四个学习率的训�
                 ("ablation_no_memory", "消融实验：去掉记忆模块"),
                 ("sweep_batch_size", "批大小扫描：先按住，学习率扫描结束后放行")]
 
+ISSUES = [("I-1", "open", "speed", "2026-01-05 10:00", "", "Loading the data takes longer than the training step"),
+          ("I-2", "fixed_verified", "crash", "2026-01-06 09:00", "", "The evaluation stopped when the disk was full"),
+          ("I-3", "open", "numbers", "2026-01-07 09:00", "2026-01-20 12:00", "Two seeds of the sweep used the same data order")]
+
 
 def prepare(out):
     """Write the demo's configuration and tables; return the environment for the programs."""
@@ -33,7 +38,14 @@ def prepare(out):
     for old, new in (("/home/alice/.config/clusterwarden", out / "deploy"), ("/home/alice/board", board),
                      ("/home/alice/.local/state/clusterwarden", out / "track"), ("/home/alice/.local/lib/clusterwarden", out), ("/home/alice/project", out / "project")):
         text = text.replace(f'"{old}', f'"{new}')
+    text += f'\n[issues]\ndatabase = "{out / "issues.sqlite"}"\ntable = "issues"\n'
     (out / "project.toml").write_text(text, encoding="utf-8")
+    con = sqlite3.connect(out / "issues.sqlite")
+    with con:
+        con.execute("CREATE TABLE IF NOT EXISTS issues (id TEXT PRIMARY KEY, state TEXT, affects TEXT, found_et TEXT, next_check TEXT, title_zh TEXT)")
+        con.executemany("INSERT OR REPLACE INTO issues VALUES (?,?,?,?,?,?)", ISSUES)
+    con.close()
+    (board / "HOLDS_zh.tsv").write_text("hpc:5030\t学习率扫描结束\tclaude_01\t-\n", encoding="utf-8")
     (out / "deploy/ssh_hosts.txt").write_text((ROOT / "deploy/ssh_hosts.example.txt").read_text(encoding="utf-8"), encoding="utf-8")
     for name in ("JOB_DESC_zh.tsv.lock", ".JOB_OVERRIDES.tsv.lock"):
         (board / name).touch()

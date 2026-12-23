@@ -481,6 +481,7 @@ def build_payload_from(text, header, _src_sha, ssh_hosts):
             for key in board_detail.WINDOW_FIELDS:
                 window[key] = clean_cell(window[key])
         for section in detail['sections']:
+            section['note'] = clean_cell(section['note'])
             section['rows'] = [[clean_cell(value) for value in row] for row in section['rows']]
         for group in detail.get('herdr', []):
             for key in ('group', 'ws', 'model'):

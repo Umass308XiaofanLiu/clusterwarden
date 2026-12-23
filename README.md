@@ -221,7 +221,11 @@ A machine that does not answer is shown as unavailable, and the rest of the boar
 
 The tables you may keep by hand in the board folder are all optional: `JOB_DESC_zh.tsv` (pattern, description, author, time),
 `TASKS.tsv` (window, task, since, owner, state), `CORES.tsv` (host, cores, run, owner, since, state, kind) and
-`WINDOWS.tsv` (window, tool, model, effort, host, note).
+`WINDOWS.tsv` (window, tool, model, effort, host, note). `HOLDS_zh.tsv` (key, what it waits for, author, time) says why a job is held; the key is
+`<platform>:<job id>` or `<job_prefix>_<8 hex>` for a whole package, and the page shows the text beside the held job.
+
+An issue register can be shown on the page as well: name its SQLite file and table in the section `[issues]` of `project.toml` (see
+`projects/example/project.toml` for the columns). It is opened read-only; without that section the page has no such part.
 
 ### The web page
 
